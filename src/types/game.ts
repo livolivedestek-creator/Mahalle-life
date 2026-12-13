@@ -16,6 +16,9 @@ export type CameraMode = 'third_person' | 'first_person' | 'cinematic';
 export type VehicleCategory =
   | 'otomobil'
   | 'spor'
+  | 'suv'
+  | 'muscle'
+  | 'hatchback'
   | 'motosiklet'
   | 'scooter'
   | 'bisiklet'
@@ -24,6 +27,8 @@ export type VehicleCategory =
   | 'kamyon'
   | 'kamyonet'
   | 'is_makinesi'
+  | 'ambulans'
+  | 'itfaiye'
   | 'helikopter'
   | 'ucak'
   | 'tekne';
@@ -32,6 +37,20 @@ export interface VehicleCatalogItem {
   id: string;
   name: string;
   category: VehicleCategory;
+  bodyVariant?:
+    | 'sport_bike'
+    | 'chopper'
+    | 'cross'
+    | 'naked'
+    | 'retro_scooter'
+    | 'stand_scooter'
+    | 'sedan'
+    | 'lux_sedan'
+    | 'suv'
+    | 'muscle'
+    | 'hatchback'
+    | 'ambulans'
+    | 'itfaiye';
   price: number;
   rentPrice: number;
   maxSpeed: number; // km/h equivalent
@@ -60,6 +79,8 @@ export interface OwnedVehicle {
   health: number; // 0-100
   parkedX: number;
   parkedZ: number;
+  locked?: boolean;
+  inGaragePropertyId?: string | null;
 }
 
 export type WeaponId = 'yumruk' | 'sopa' | 'tabanca' | 'pompali' | 'tufek' | 'keskin_nisanci';
@@ -77,6 +98,8 @@ export interface WeaponState {
   upgradeLevel: number;
   price: number;
   ammoPrice: number;
+  magSize?: number;
+  magAmmo?: number;
 }
 
 export interface CharacterAppearance {
@@ -136,6 +159,7 @@ export interface BuildingLocation {
   district: DistrictId;
   x: number;
   z: number;
+  rotY: number;
   width: number;
   depth: number;
   height: number;
@@ -218,6 +242,7 @@ export interface MissionDef {
   rewardCash: number;
   rewardRespect: number;
   requiredVehicle?: VehicleCategory;
+  timeLimitSec?: number;
   chainNextId?: string;
   storyChoices?: Array<{
     label: string;
@@ -225,6 +250,28 @@ export interface MissionDef {
     cashBonus: number;
     karmaDelta: number;
   }>;
+}
+
+export interface CollectibleDef {
+  id: string;
+  title: string;
+  district: DistrictId;
+  x: number;
+  z: number;
+  rewardCash: number;
+  rewardRespect: number;
+}
+
+export interface CityWorldEvent {
+  id: string;
+  kind: 'zirhli_arac' | 'acil_cagri' | 'sokak_yarisi' | 'gasp_yakala';
+  title: string;
+  description: string;
+  x: number;
+  z: number;
+  rewardCash: number;
+  rewardRespect: number;
+  expiresAt: number;
 }
 
 export interface NpcProfile {
@@ -287,6 +334,26 @@ export interface PlayerStats {
   playTimeSeconds: number;
 }
 
+export interface GangMember {
+  id: string;
+  name: string;
+  role: 'fedai' | 'nisanci' | 'sofor';
+  weapon: WeaponId;
+  hp: number;
+}
+
+export interface GangState {
+  created: boolean;
+  name: string;
+  tag: string;
+  color: string;
+  motto: string;
+  level: number;
+  treasury: number;
+  controlledDistricts: DistrictId[];
+  members: GangMember[];
+}
+
 export interface GameSaveState {
   version: number;
   username: string;
@@ -321,6 +388,7 @@ export interface GameSaveState {
   investments: InvestmentHolding[];
   achievements: AchievementItem[];
   stats: PlayerStats;
+  gang: GangState;
   timeOfDay: number; // 0 - 24
   weather: WeatherType;
   season: SeasonType;
@@ -328,6 +396,8 @@ export interface GameSaveState {
   radioStation: number;
   muted: boolean;
   mobileControls: MobileControlSettings;
+  collectedPackages?: string[];
+  discoveredDistricts?: DistrictId[];
   savedAt: number;
 }
 
@@ -384,8 +454,11 @@ export interface HudSnapshot {
   season: SeasonType;
   speedKmh: number;
   vehicleName: string | null;
+  vehicleCategory: VehicleCategory | null;
   vehicleFuel: number;
   vehicleHealth: number;
+  vehicleNitro: number;
+  headlightsOn: boolean;
   inWater: boolean;
   isParachuting: boolean;
   altitude: number;
@@ -401,4 +474,10 @@ export interface HudSnapshot {
   inInterior: string | null;
   activeRaceCheckpoint: { idx: number; total: number; x: number; z: number } | null;
   waypoint: { x: number; z: number; label: string } | null;
+  policeSearchState?: 'none' | 'pursuit' | 'searching';
+  policeSearchTimer?: number;
+  missionTimeLeft?: number | null;
+  reloading?: boolean;
+  activeVehicleLocked?: boolean;
+  activeEvent?: { kind: CityWorldEvent['kind']; title: string; x: number; z: number } | null;
 }

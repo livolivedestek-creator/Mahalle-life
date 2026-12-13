@@ -18,6 +18,8 @@ class MahalleAudioEngine {
   private ctx: AudioContext | null = null;
   private muted = false;
   private engineOsc: OscillatorNode | null = null;
+  private engineSubOsc: OscillatorNode | null = null;
+  private engineFilter: BiquadFilterNode | null = null;
   private engineGain: GainNode | null = null;
   private sirenOsc: OscillatorNode | null = null;
   private sirenGain: GainNode | null = null;
@@ -121,38 +123,186 @@ class MahalleAudioEngine {
     osc.stop(now + 0.06);
   }
 
-  updateEngine(active: boolean, speedRatio: number) {
+  playHorn(isBike = false) {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const freqs = isBike ? [540] : [349.23, 440.0];
+    freqs.forEach((f) => {
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(f, now);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(1100, now);
+      gain.gain.setValueAtTime(0.075, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.26);
+    });
+  }
+
+  playTurbo() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(110, now);
+    osc.frequency.exponentialRampToValueAtTime(280, now + 0.26);
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(620, now);
+    gain.gain.setValueAtTime(0.08, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.36);
+  }
+
+  playReload() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [
+      { t: 0, f: 420, d: 0.05 },
+      { t: 0.28, f: 580, d: 0.06 },
+      { t: 0.48, f: 760, d: 0.05 },
+    ].forEach((step) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(step.f, now + step.t);
+      gain.gain.setValueAtTime(0.06, now + step.t);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + step.t + step.d);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + step.t);
+      osc.stop(now + step.t + step.d + 0.01);
+    });
+  }
+
+  playLockBeep(locked: boolean) {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const count = locked ? 1 : 2;
+    for (let i = 0; i < count; i++) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(locked ? 920 : 1140, now + i * 0.11);
+      gain.gain.setValueAtTime(0.09, now + i * 0.11);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.11 + 0.07);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + i * 0.11);
+      osc.stop(now + i * 0.11 + 0.08);
+    }
+  }
+
+  playMissionFail() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [310, 220].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, now + i * 0.18);
+      gain.gain.setValueAtTime(0.09, now + i * 0.18);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.18 + 0.25);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + i * 0.18);
+      osc.stop(now + i * 0.18 + 0.26);
+    });
+  }
+
+  updateEngine(active: boolean, speedRatio: number, isMoto = false) {
     if (!active || this.muted) {
       this.stopEngine();
       return;
     }
     const ctx = this.ensureContext();
     if (!ctx) return;
-    if (!this.engineOsc || !this.engineGain) {
+    if (!this.engineOsc || !this.engineSubOsc || !this.engineFilter || !this.engineGain) {
       this.engineOsc = ctx.createOscillator();
+      this.engineSubOsc = ctx.createOscillator();
+      this.engineFilter = ctx.createBiquadFilter();
       this.engineGain = ctx.createGain();
+
       this.engineOsc.type = 'sawtooth';
-      this.engineGain.gain.value = 0.03;
-      this.engineOsc.connect(this.engineGain);
+      this.engineSubOsc.type = 'triangle';
+      this.engineFilter.type = 'lowpass';
+      this.engineFilter.Q.value = isMoto ? 2.6 : 1.8;
+      this.engineFilter.frequency.value = 180;
+      this.engineGain.gain.value = 0.015;
+
+      this.engineOsc.connect(this.engineFilter);
+      this.engineSubOsc.connect(this.engineFilter);
+      this.engineFilter.connect(this.engineGain);
       this.engineGain.connect(ctx.destination);
+
       this.engineOsc.start();
+      this.engineSubOsc.start();
     }
-    const freq = 48 + Math.min(1.5, Math.abs(speedRatio)) * 125;
-    this.engineOsc.frequency.setTargetAtTime(freq, ctx.currentTime, 0.08);
-    this.engineGain.gain.setTargetAtTime(0.025 + Math.abs(speedRatio) * 0.035, ctx.currentTime, 0.08);
+
+    const absRatio = Math.min(1.35, Math.abs(speedRatio));
+    // Simulated 4-gear RPM cadence for realistic acceleration sound instead of endless whine
+    const gearPos = absRatio < 0.04 ? 0 : ((absRatio * 3.2) % 1) * 0.55 + absRatio * 0.45;
+    const baseFreq = isMoto ? 52 : 34;
+    const spanFreq = isMoto ? 96 : 58;
+    const fundFreq = baseFreq + gearPos * spanFreq;
+
+    this.engineOsc.frequency.setTargetAtTime(fundFreq, ctx.currentTime, 0.07);
+    this.engineSubOsc.frequency.setTargetAtTime(fundFreq * (isMoto ? 0.5 : 1.5), ctx.currentTime, 0.07);
+    this.engineFilter.frequency.setTargetAtTime(
+      (isMoto ? 230 : 145) + gearPos * (isMoto ? 560 : 320),
+      ctx.currentTime,
+      0.08,
+    );
+    this.engineFilter.Q.setTargetAtTime(isMoto ? 2.6 : 1.8, ctx.currentTime, 0.1);
+    const vol = (isMoto ? 0.022 : 0.026) + Math.min(1, absRatio) * 0.028;
+    this.engineGain.gain.setTargetAtTime(vol, ctx.currentTime, 0.08);
   }
 
   stopEngine() {
-    if (this.engineOsc) {
+    [this.engineOsc, this.engineSubOsc].forEach((osc) => {
+      if (osc) {
+        try {
+          osc.stop();
+          osc.disconnect();
+        } catch {
+          // ignore
+        }
+      }
+    });
+    if (this.engineFilter) {
       try {
-        this.engineOsc.stop();
-        this.engineOsc.disconnect();
+        this.engineFilter.disconnect();
       } catch {
         // ignore
       }
-      this.engineOsc = null;
-      this.engineGain = null;
     }
+    if (this.engineGain) {
+      try {
+        this.engineGain.disconnect();
+      } catch {
+        // ignore
+      }
+    }
+    this.engineOsc = null;
+    this.engineSubOsc = null;
+    this.engineFilter = null;
+    this.engineGain = null;
   }
 
   updateSiren(active: boolean, elapsed: number) {

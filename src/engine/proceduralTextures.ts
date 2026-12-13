@@ -8,6 +8,12 @@ export interface ProceduralTextureSet {
   grassMap: THREE.CanvasTexture;
   contactShadowMap: THREE.CanvasTexture;
   awningMap: THREE.CanvasTexture;
+  tireTreadBumpMap: THREE.CanvasTexture;
+  fabricWeaveMap: THREE.CanvasTexture;
+  leatherGrainMap: THREE.CanvasTexture;
+  skinDetailMap: THREE.CanvasTexture;
+  brakeRotorMap: THREE.CanvasTexture;
+  metallicFlakeMap: THREE.CanvasTexture;
 }
 
 function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
@@ -30,7 +36,6 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     actx.fillStyle = `rgb(${v},${v},${v + 2})`;
     actx.fillRect(x, y, 2, 2);
   }
-  // Yellow/white road lane markings
   actx.fillStyle = '#e5e7eb';
   actx.fillRect(14, 0, 10, 512);
   actx.fillRect(488, 0, 10, 512);
@@ -135,6 +140,131 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   awningMap.colorSpace = THREE.SRGBColorSpace;
   awningMap.anisotropy = maxAnisotropy;
 
+  // 8. Realistic Tire Tread & Sidewall Bump Map (linear data map)
+  const [tc, tctx] = makeCanvas(256, 256);
+  tctx.fillStyle = '#909090';
+  tctx.fillRect(0, 0, 256, 256);
+  tctx.fillStyle = '#282828';
+  // Longitudinal water channels
+  tctx.fillRect(92, 0, 10, 256);
+  tctx.fillRect(154, 0, 10, 256);
+  // Diagonal shoulder & center tread blocks
+  for (let y = 0; y < 256; y += 16) {
+    tctx.beginPath();
+    tctx.moveTo(46, y);
+    tctx.lineTo(90, y + 8);
+    tctx.lineTo(90, y + 13);
+    tctx.lineTo(46, y + 5);
+    tctx.fill();
+
+    tctx.beginPath();
+    tctx.moveTo(210, y);
+    tctx.lineTo(166, y + 8);
+    tctx.lineTo(166, y + 13);
+    tctx.lineTo(210, y + 5);
+    tctx.fill();
+
+    tctx.fillRect(108, y + 2, 18, 9);
+    tctx.fillRect(130, y + 8, 18, 9);
+  }
+  const tireTreadBumpMap = new THREE.CanvasTexture(tc);
+  tireTreadBumpMap.wrapS = tireTreadBumpMap.wrapT = THREE.RepeatWrapping;
+  tireTreadBumpMap.repeat.set(1, 6);
+  tireTreadBumpMap.anisotropy = maxAnisotropy;
+
+  // 9. Woven Cotton / Denim Fabric Micro-Texture (linear roughness/bump map)
+  const [fbc, fbctx] = makeCanvas(128, 128);
+  fbctx.fillStyle = '#b4b4b4';
+  fbctx.fillRect(0, 0, 128, 128);
+  for (let y = 0; y < 128; y += 4) {
+    for (let x = 0; x < 128; x += 4) {
+      const diag = ((x + y) / 4) % 2 === 0;
+      const v = diag ? 164 + Math.floor(Math.random() * 18) : 118 + Math.floor(Math.random() * 18);
+      fbctx.fillStyle = `rgb(${v},${v},${v})`;
+      fbctx.fillRect(x, y, 3, 3);
+    }
+  }
+  const fabricWeaveMap = new THREE.CanvasTexture(fbc);
+  fabricWeaveMap.wrapS = fabricWeaveMap.wrapT = THREE.RepeatWrapping;
+  fabricWeaveMap.repeat.set(5, 5);
+  fabricWeaveMap.anisotropy = maxAnisotropy;
+
+  // 10. Natural Leather Pebble Grain Map (linear bump/roughness)
+  const [lc, lctx] = makeCanvas(128, 128);
+  lctx.fillStyle = '#9a9a9a';
+  lctx.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 950; i++) {
+    const x = Math.random() * 128;
+    const y = Math.random() * 128;
+    const r = 1 + Math.random() * 2.2;
+    const v = 110 + Math.floor(Math.random() * 75);
+    lctx.fillStyle = `rgb(${v},${v},${v})`;
+    lctx.beginPath();
+    lctx.arc(x, y, r, 0, Math.PI * 2);
+    lctx.fill();
+  }
+  const leatherGrainMap = new THREE.CanvasTexture(lc);
+  leatherGrainMap.wrapS = leatherGrainMap.wrapT = THREE.RepeatWrapping;
+  leatherGrainMap.repeat.set(3, 3);
+  leatherGrainMap.anisotropy = maxAnisotropy;
+
+  // 11. Subtle Human Skin Pore / Micro-Variation Bump Map (linear)
+  const [skc, skctx] = makeCanvas(128, 128);
+  skctx.fillStyle = '#c8c8c8';
+  skctx.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 1400; i++) {
+    const x = Math.random() * 128;
+    const y = Math.random() * 128;
+    const v = 175 + Math.floor(Math.random() * 38);
+    skctx.fillStyle = `rgb(${v},${v},${v})`;
+    skctx.fillRect(x, y, 1.5, 1.5);
+  }
+  const skinDetailMap = new THREE.CanvasTexture(skc);
+  skinDetailMap.wrapS = skinDetailMap.wrapT = THREE.RepeatWrapping;
+  skinDetailMap.repeat.set(4, 4);
+  skinDetailMap.anisotropy = maxAnisotropy;
+
+  // 12. Cross-Drilled Ventilated Brake Rotor Map (linear)
+  const [brc, brctx] = makeCanvas(128, 128);
+  brctx.fillStyle = '#949494';
+  brctx.fillRect(0, 0, 128, 128);
+  for (let rad = 28; rad < 58; rad += 3) {
+    brctx.strokeStyle = rad % 6 === 0 ? '#bdbdbd' : '#7a7a7a';
+    brctx.lineWidth = 1.2;
+    brctx.beginPath();
+    brctx.arc(64, 64, rad, 0, Math.PI * 2);
+    brctx.stroke();
+  }
+  brctx.fillStyle = '#1f1f1f';
+  for (let a = 0; a < 12; a++) {
+    const base = (a / 12) * Math.PI * 2;
+    for (let j = 0; j < 3; j++) {
+      const r = 34 + j * 9;
+      const ang = base + j * 0.14;
+      brctx.beginPath();
+      brctx.arc(64 + Math.cos(ang) * r, 64 + Math.sin(ang) * r, 2.1, 0, Math.PI * 2);
+      brctx.fill();
+    }
+  }
+  const brakeRotorMap = new THREE.CanvasTexture(brc);
+  brakeRotorMap.anisotropy = maxAnisotropy;
+
+  // 13. Fine Automotive Metallic Flake Roughness Micro-Map (linear)
+  const [mfc, mfctx] = makeCanvas(128, 128);
+  mfctx.fillStyle = '#383838';
+  mfctx.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 1800; i++) {
+    const x = Math.random() * 128;
+    const y = Math.random() * 128;
+    const v = 36 + Math.floor(Math.random() * 44);
+    mfctx.fillStyle = `rgb(${v},${v},${v})`;
+    mfctx.fillRect(x, y, 1, 1);
+  }
+  const metallicFlakeMap = new THREE.CanvasTexture(mfc);
+  metallicFlakeMap.wrapS = metallicFlakeMap.wrapT = THREE.RepeatWrapping;
+  metallicFlakeMap.repeat.set(6, 6);
+  metallicFlakeMap.anisotropy = maxAnisotropy;
+
   return {
     asphaltMap,
     cobbleMap,
@@ -143,6 +273,12 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     grassMap,
     contactShadowMap,
     awningMap,
+    tireTreadBumpMap,
+    fabricWeaveMap,
+    leatherGrainMap,
+    skinDetailMap,
+    brakeRotorMap,
+    metallicFlakeMap,
   };
 }
 

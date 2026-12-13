@@ -468,11 +468,11 @@ async function startServer() {
             status: 'waiting',
             participants: [{ id: playerId, username: self.username, checkpoint: 0, finishedAt: null }],
             checkpoints: [
-              { x: 120, z: 0 },
-              { x: 220, z: 160 },
-              { x: 40, z: 240 },
-              { x: -120, z: 120 },
-              { x: 0, z: 0 },
+              { x: 50, z: -50 },
+              { x: 170, z: -50 },
+              { x: 170, z: 150 },
+              { x: 50, z: 150 },
+              { x: 50, z: 0 },
             ],
             createdAt: Date.now(),
           };

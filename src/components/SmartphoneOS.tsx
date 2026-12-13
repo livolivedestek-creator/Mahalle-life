@@ -8,30 +8,39 @@ import {
   CheckCircle2,
   Compass,
   CreditCard,
+  Crosshair,
   Globe,
   Home,
+  Lock,
   MessageSquare,
   Navigation,
   PhoneCall,
   Send,
   Settings,
+  Shield,
   Sliders,
   Target,
+  Trash2,
   TrendingUp,
+  Unlock,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react';
-import { BUILDINGS, DISTRICTS, MISSIONS, VEHICLE_CATALOG } from '../data/worldData';
+import { BUILDINGS, COASTLINE_Z, COLLECTIBLES, DISTRICTS, MISSIONS, ROAD_X, ROAD_Z, VEHICLE_CATALOG, createDefaultGangState } from '../data/worldData';
 import { audioEngine } from '../engine/audio';
 import { ChatMessage, mpClient } from '../engine/multiplayerClient';
 import {
+  DistrictId,
   GameSaveState,
+  GangMember,
   HudSnapshot,
   NpcProfile,
   OnlinePlayerInfo,
   PartyInfo,
   RaceLobbyInfo,
   SeasonType,
+  WeaponId,
   WeatherType,
 } from '../types/game';
 
@@ -45,6 +54,7 @@ export type PhoneAppId =
   | 'emlak'
   | 'gorevler'
   | 'isletme'
+  | 'cete'
   | 'ayarlar'
   | 'istatistik'
   | 'cok_oyunculu';
@@ -67,6 +77,7 @@ interface SmartphoneOSProps {
   onSetWaypoint: (wp: { x: number; z: number; label: string } | null) => void;
   onFastTravel: (x: number, z: number, highAltitude?: boolean) => void;
   onCallVehicle: (uid: string) => void;
+  onRecallGang?: () => void;
   onManualSave: () => void;
   onShowToast: (msg: string, tone?: 'info' | 'warn' | 'cash' | 'crime') => void;
   onFriendsSync: (friends: string[], reqs: string[]) => void;
@@ -90,6 +101,7 @@ export const SmartphoneOS: React.FC<SmartphoneOSProps> = ({
   onSetWaypoint,
   onFastTravel,
   onCallVehicle,
+  onRecallGang,
   onManualSave,
   onShowToast,
   onFriendsSync,
@@ -104,6 +116,10 @@ export const SmartphoneOS: React.FC<SmartphoneOSProps> = ({
   const [partyName, setPartyName] = useState('Mahalle Ekibi');
   const [raceTitle, setRaceTitle] = useState('Şehir Hız Yarışı');
   const [friendInput, setFriendInput] = useState('');
+  const [gangNameInput, setGangNameInput] = useState('Çınarlı Kartalları');
+  const [gangTagInput, setGangTagInput] = useState('CNR');
+  const [gangColorInput, setGangColorInput] = useState('#dc2626');
+  const [gangMottoInput, setGangMottoInput] = useState('Mahalle Bizimdir');
   const [leaderboard, setLeaderboard] = useState<Array<{ username: string; level: number; money: number; online: boolean }>>([]);
   const mapCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -144,7 +160,7 @@ export const SmartphoneOS: React.FC<SmartphoneOSProps> = ({
     ctx.fillRect(0, 0, w, h);
 
     // Sea
-    const seaTop = toPx(0, 310).y;
+    const seaTop = toPx(0, COASTLINE_Z).y;
     ctx.fillStyle = '#0369a1';
     ctx.fillRect(0, seaTop, w, h - seaTop);
 
@@ -161,20 +177,31 @@ export const SmartphoneOS: React.FC<SmartphoneOSProps> = ({
       ctx.fillText(d.name.split('(')[0].trim(), p.x, p.y - 10);
     });
 
+    // Mahalle Plaza & Airport Runway
+    const plA = toPx(-56, -11);
+    const plB = toPx(36, 11);
+    ctx.fillStyle = '#78716c';
+    ctx.fillRect(plA.x, plA.y, plB.x - plA.x, plB.y - plA.y);
+
+    const rwA = toPx(321, 122);
+    const rwB = toPx(349, 297);
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(rwA.x, rwA.y, rwB.x - rwA.x, rwB.y - rwA.y);
+
     // Roads
     ctx.strokeStyle = '#57534e';
     ctx.lineWidth = 3;
-    [-130, 0, 120, 225].forEach((rz) => {
-      const a = toPx(-300, rz);
+    ROAD_Z.forEach((rz) => {
+      const a = toPx(-260, rz);
       const b = toPx(330, rz);
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
       ctx.stroke();
     });
-    [-205, -60, 65, 180, 260].forEach((rx) => {
-      const a = toPx(rx, -200);
-      const b = toPx(rx, 270);
+    ROAD_X.forEach((rx) => {
+      const a = toPx(rx, -175);
+      const b = toPx(rx, 255);
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
@@ -204,6 +231,18 @@ export const SmartphoneOS: React.FC<SmartphoneOSProps> = ({
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(wp.x, wp.y, 7, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Active Dynamic City Event
+    if (hud.activeEvent) {
+      const ep = toPx(hud.activeEvent.x, hud.activeEvent.z);
+      ctx.strokeStyle = '#fb7185';
+      ctx.fillStyle = '#fb718544';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(ep.x, ep.y, 7, 0, Math.PI * 2);
+      ctx.fill();
       ctx.stroke();
     }
 
@@ -239,6 +278,7 @@ export const SmartphoneOS: React.FC<SmartphoneOSProps> = ({
     { id: 'galeri', label: 'Araç Galerisi', color: 'bg-rose-600', icon: <Car className="w-6 h-6" /> },
     { id: 'emlak', label: 'Emlak & Evler', color: 'bg-teal-600', icon: <Home className="w-6 h-6" /> },
     { id: 'isletme', label: 'İşletmelerim', color: 'bg-indigo-600', icon: <Building2 className="w-6 h-6" /> },
+    { id: 'cete', label: 'Çete & Ekip', color: 'bg-red-700', icon: <Shield className="w-6 h-6" /> },
     { id: 'kisiler', label: 'Kişiler & Aile', color: 'bg-orange-600', icon: <Users className="w-6 h-6" /> },
     { id: 'mesajlar', label: 'Mesajlar', color: 'bg-blue-600', icon: <MessageSquare className="w-6 h-6" /> },
     { id: 'cok_oyunculu', label: 'Çok Oyunculu', color: 'bg-violet-600', icon: <Globe className="w-6 h-6" /> },
@@ -365,35 +405,40 @@ export const SmartphoneOS: React.FC<SmartphoneOSProps> = ({
               )}
               <div className="space-y-1.5">
                 <div className="text-xs font-semibold text-stone-300">Önemli Noktalar & Bölgeler</div>
-                {BUILDINGS.map((b) => (
-                  <div key={b.id} className="flex items-center justify-between bg-stone-900 border border-stone-800 rounded-xl px-3 py-2 text-xs">
-                    <div>
-                      <div className="font-semibold text-stone-100">{b.name}</div>
-                      <div className="text-[11px] text-stone-400">{DISTRICTS[b.district].name}</div>
+                {BUILDINGS.map((b) => {
+                  const doorOffset = b.depth * 0.5 + 4.2;
+                  const doorX = Math.round(b.x + Math.sin(b.rotY) * doorOffset);
+                  const doorZ = Math.round(b.z + Math.cos(b.rotY) * doorOffset);
+                  return (
+                    <div key={b.id} className="flex items-center justify-between bg-stone-900 border border-stone-800 rounded-xl px-3 py-2 text-xs">
+                      <div>
+                        <div className="font-semibold text-stone-100">{b.name}</div>
+                        <div className="text-[11px] text-stone-400">{DISTRICTS[b.district].name}</div>
+                      </div>
+                      <div className="flex gap-1.5">
+                        <button
+                          onClick={() => {
+                            onSetWaypoint({ x: doorX, z: doorZ, label: b.name });
+                            onShowToast(`${b.name} için GPS ayarlandı.`, 'info');
+                          }}
+                          className="px-2 py-1 rounded-lg bg-stone-800 hover:bg-stone-700 text-sky-400 flex items-center gap-1"
+                        >
+                          <Navigation className="w-3 h-3" />
+                          GPS
+                        </button>
+                        <button
+                          onClick={() => {
+                            onFastTravel(doorX, doorZ);
+                            onClose();
+                          }}
+                          className="px-2 py-1 rounded-lg bg-amber-500 text-stone-950 font-semibold"
+                        >
+                          Işınlan
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex gap-1.5">
-                      <button
-                        onClick={() => {
-                          onSetWaypoint({ x: b.x, z: b.z + b.depth * 0.5 + 3.2, label: b.name });
-                          onShowToast(`${b.name} için GPS ayarlandı.`, 'info');
-                        }}
-                        className="px-2 py-1 rounded-lg bg-stone-800 hover:bg-stone-700 text-sky-400 flex items-center gap-1"
-                      >
-                        <Navigation className="w-3 h-3" />
-                        GPS
-                      </button>
-                      <button
-                        onClick={() => {
-                          onFastTravel(b.x, b.z + b.depth * 0.5 + 5);
-                          onClose();
-                        }}
-                        className="px-2 py-1 rounded-lg bg-amber-500 text-stone-950 font-semibold"
-                      >
-                        Işınlan
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
@@ -600,20 +645,52 @@ export const SmartphoneOS: React.FC<SmartphoneOSProps> = ({
                   </div>
                 ))}
               </div>
+              {gameState.transactions.length > 0 && (
+                <div className="bg-stone-900 border border-stone-800 rounded-xl p-3 space-y-1.5">
+                  <div className="text-xs font-semibold text-stone-300">Son Hesap Hareketleri</div>
+                  {gameState.transactions.slice(0, 6).map((tx) => (
+                    <div key={tx.id} className="flex items-center justify-between text-[11px] py-1 border-b border-stone-800 last:border-0">
+                      <span className="text-stone-300 truncate max-w-[200px]">{tx.title}</span>
+                      <span className={`font-mono-hud font-semibold ${tx.type === 'gelir' ? 'text-emerald-400' : 'text-rose-400'}`}>
+                        {tx.type === 'gelir' ? '+' : '-'}{tx.amount.toLocaleString('tr-TR')} ₺
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
           {/* 4. ARAÇ GALERİSİ & GARAJ */}
-          {app === 'galeri' && (
+          {app === 'galeri' && (() => {
+            const totalGarageSlots = gameState.properties
+              .filter((p) => p.owned || p.rented)
+              .reduce((sum, p) => sum + p.garageSlots, 0);
+            const storedVehicles = gameState.ownedVehicles.filter((v) => Boolean(v.inGaragePropertyId));
+            const firstGarageProp = gameState.properties.find((p) => (p.owned || p.rented) && p.garageSlots > 0);
+            return (
             <div className="space-y-3">
-              <div className="text-xs font-semibold text-amber-400">Garajımdaki Araçlar ({gameState.ownedVehicles.length})</div>
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-amber-400">Araçlarım ({gameState.ownedVehicles.length})</span>
+                <span className="text-stone-400 font-mono-hud">Garaj Kapasitesi: {storedVehicles.length}/{totalGarageSlots}</span>
+              </div>
               {gameState.ownedVehicles.map((ov) => (
-                <div key={ov.uid} className="flex items-center justify-between bg-stone-900 border border-stone-800 rounded-xl p-2.5 text-xs">
-                  <div>
-                    <div className="font-bold text-stone-100">{ov.name}</div>
-                    <div className="text-stone-400">Motor Sv.{ov.engineLevel} · Yakıt %{Math.round(ov.fuel)}</div>
+                <div key={ov.uid} className="flex flex-col gap-2 bg-stone-900 border border-stone-800 rounded-xl p-2.5 text-xs">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="font-bold text-stone-100 flex items-center gap-1.5">
+                        <span>{ov.name}</span>
+                        {ov.inGaragePropertyId && (
+                          <span className="px-1.5 py-0.5 rounded bg-sky-950 text-sky-300 text-[10px] font-medium">Garajda</span>
+                        )}
+                        {ov.locked && (
+                          <span className="px-1.5 py-0.5 rounded bg-rose-950 text-rose-300 text-[10px] font-medium">Kilitli</span>
+                        )}
+                      </div>
+                      <div className="text-stone-400">Motor Sv.{ov.engineLevel} · Yakıt %{Math.round(ov.fuel)} · Durum %{Math.round(ov.health)}</div>
+                    </div>
                   </div>
-                  <div className="flex gap-1.5">
+                  <div className="flex flex-wrap gap-1.5">
                     <button
                       onClick={() => {
                         onCallVehicle(ov.uid);
@@ -621,8 +698,41 @@ export const SmartphoneOS: React.FC<SmartphoneOSProps> = ({
                       }}
                       className="px-2.5 py-1.5 rounded-lg bg-amber-500 text-stone-950 font-semibold"
                     >
-                      Çağır
+                      {ov.inGaragePropertyId ? 'Garajdan Çıkar & Çağır' : 'Çağır'}
                     </button>
+                    <button
+                      onClick={() => {
+                        const nextLocked = !ov.locked;
+                        onUpdateState((s) => ({
+                          ...s,
+                          ownedVehicles: s.ownedVehicles.map((x) => (x.uid === ov.uid ? { ...x, locked: nextLocked } : x)),
+                        }));
+                        audioEngine.playLockBeep(nextLocked);
+                        onShowToast(`${ov.name} ${nextLocked ? 'kilitlendi.' : 'kilidi açıldı.'}`, 'info');
+                      }}
+                      className={`px-2 py-1.5 rounded-lg border flex items-center gap-1 ${
+                        ov.locked ? 'bg-rose-950 border-rose-700 text-rose-300' : 'bg-stone-800 border-stone-700 text-stone-200'
+                      }`}
+                    >
+                      {ov.locked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
+                      {ov.locked ? 'Aç' : 'Kilitle'}
+                    </button>
+                    {!ov.inGaragePropertyId && firstGarageProp && storedVehicles.length < totalGarageSlots && (
+                      <button
+                        onClick={() => {
+                          onUpdateState((s) => ({
+                            ...s,
+                            ownedVehicles: s.ownedVehicles.map((x) =>
+                              x.uid === ov.uid ? { ...x, inGaragePropertyId: firstGarageProp.id } : x,
+                            ),
+                          }));
+                          onShowToast(`${ov.name}, ${firstGarageProp.name} garajına park edildi.`, 'info');
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-600 text-white"
+                      >
+                        Garaja Çek
+                      </button>
+                    )}
                     {gameState.ownedVehicles.length > 1 && (
                       <button
                         onClick={() => {
@@ -635,7 +745,7 @@ export const SmartphoneOS: React.FC<SmartphoneOSProps> = ({
                           }));
                           onShowToast(`${ov.name} satıldı (+${sellPrice.toLocaleString('tr-TR')} ₺)`, 'cash');
                         }}
-                        className="px-2.5 py-1.5 rounded-lg bg-rose-700 text-white"
+                        className="px-2.5 py-1.5 rounded-lg bg-rose-700 text-white ml-auto"
                       >
                         Sat
                       </button>
@@ -733,7 +843,8 @@ export const SmartphoneOS: React.FC<SmartphoneOSProps> = ({
                 </div>
               ))}
             </div>
-          )}
+            );
+          })()}
 
           {/* 5. EMLAK & MÜLK */}
           {app === 'emlak' && (
@@ -754,7 +865,7 @@ export const SmartphoneOS: React.FC<SmartphoneOSProps> = ({
                         <div className="flex gap-1.5">
                           <button
                             onClick={() => {
-                              onFastTravel(p.x, p.z + 12);
+                              onFastTravel(p.x, p.type === 'daire' ? p.z - 12 : p.z + 15);
                               onClose();
                             }}
                             className="px-2.5 py-1 rounded-lg bg-amber-500 text-stone-950 font-semibold"
@@ -1180,9 +1291,384 @@ export const SmartphoneOS: React.FC<SmartphoneOSProps> = ({
             </div>
           )}
 
+          {/* 9B. ÇETE KURMA & EKİP YÖNETİMİ */}
+          {app === 'cete' && (() => {
+            const gang = gameState.gang || createDefaultGangState();
+            const maxMembers = 2 + gang.level;
+            const crewNames = ['Kaya', 'Bora', 'Demir', 'Yavuz', 'Volkan', 'Tuna', 'Sarp', 'Alparslan'];
+            const gangColors = ['#dc2626', '#2563eb', '#059669', '#d97706', '#7c3aed', '#18181b'];
+
+            const hireMember = (role: GangMember['role'], weapon: WeaponId, cost: number) => {
+              if (gang.members.length >= maxMembers) {
+                onShowToast(`Maksimum ekip kapasitesine ulaşıldı (${maxMembers}). Çete seviyesini yükselt!`, 'warn');
+                return;
+              }
+              if (gameState.cash < cost) {
+                onShowToast(`Üye almak için ${cost.toLocaleString('tr-TR')} ₺ nakit gerekli.`, 'warn');
+                return;
+              }
+              const usedNames = new Set(gang.members.map((m) => m.name));
+              const nextName = crewNames.find((n) => !usedNames.has(n)) || `Fedai ${gang.members.length + 1}`;
+              const newMember: GangMember = {
+                id: `gm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                name: nextName,
+                role,
+                weapon,
+                hp: 100 + gang.level * 15,
+              };
+              onUpdateState((s) => {
+                const cur = s.gang || createDefaultGangState();
+                return {
+                  ...s,
+                  cash: s.cash - cost,
+                  respect: s.respect + 10,
+                  gang: { ...cur, members: [...cur.members, newMember] },
+                };
+              });
+              onShowToast(`${nextName} ekibe katıldı ve yanında belirdi!`, 'cash');
+            };
+
+            return (
+              <div className="space-y-3 text-xs">
+                {!gang.created ? (
+                  <div className="bg-stone-900 border border-rose-500/40 rounded-xl p-3.5 space-y-3">
+                    <div className="flex items-center gap-2 font-bold text-rose-400 text-sm">
+                      <Shield className="w-4 h-4" />
+                      Kendi Çeteni Kur
+                    </div>
+                    <p className="text-stone-400 text-[11px]">
+                      Mahallede ve şehirde kendi çeteni kur, silahlı ekip arkadaşları topla ve bölgeleri kontrol altına al!
+                    </p>
+                    <div className="space-y-2">
+                      <div>
+                        <label className="text-stone-400 text-[11px]">Çete Adı</label>
+                        <input
+                          value={gangNameInput}
+                          onChange={(e) => setGangNameInput(e.target.value)}
+                          maxLength={24}
+                          className="w-full mt-0.5 bg-stone-950 border border-stone-700 rounded-lg px-2.5 py-1.5 text-white"
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="text-stone-400 text-[11px]">Kısaltma Tag (2-4)</label>
+                          <input
+                            value={gangTagInput}
+                            onChange={(e) => setGangTagInput(e.target.value.toUpperCase().slice(0, 4))}
+                            maxLength={4}
+                            className="w-full mt-0.5 bg-stone-950 border border-stone-700 rounded-lg px-2.5 py-1.5 text-white font-mono-hud uppercase"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-stone-400 text-[11px]">Çete Rengi</label>
+                          <div className="flex items-center gap-1 mt-1">
+                            {gangColors.map((col) => (
+                              <button
+                                key={col}
+                                onClick={() => setGangColorInput(col)}
+                                className={`w-5 h-5 rounded-full border-2 ${gangColorInput === col ? 'border-white scale-110' : 'border-stone-700'}`}
+                                style={{ backgroundColor: col }}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                      <div>
+                        <label className="text-stone-400 text-[11px]">Çete Sloganı</label>
+                        <input
+                          value={gangMottoInput}
+                          onChange={(e) => setGangMottoInput(e.target.value)}
+                          maxLength={36}
+                          className="w-full mt-0.5 bg-stone-950 border border-stone-700 rounded-lg px-2.5 py-1.5 text-white"
+                        />
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => {
+                        const cleanName = gangNameInput.trim();
+                        const cleanTag = gangTagInput.trim().toUpperCase();
+                        if (cleanName.length < 3 || cleanTag.length < 2) {
+                          onShowToast('Geçerli bir çete adı ve 2-4 harfli tag gir.', 'warn');
+                          return;
+                        }
+                        if (gameState.cash < 5000) {
+                          onShowToast('Çete kurmak için 5.000 ₺ nakit gerekli.', 'warn');
+                          return;
+                        }
+                        onUpdateState((s) => ({
+                          ...s,
+                          cash: s.cash - 5000,
+                          respect: s.respect + 50,
+                          gang: {
+                            created: true,
+                            name: cleanName,
+                            tag: cleanTag,
+                            color: gangColorInput,
+                            motto: gangMottoInput.trim() || 'Mahalle Bizimdir',
+                            level: 1,
+                            treasury: 1000,
+                            controlledDistricts: ['turk_mahallesi'],
+                            members: [
+                              { id: `gm_init_${Date.now()}`, name: 'Kaya', role: 'fedai', weapon: 'tabanca', hp: 115 },
+                            ],
+                          },
+                        }));
+                        audioEngine.playCashChime();
+                        onShowToast(`[${cleanTag}] ${cleanName} kuruldu! İlk fedain Kaya yanına katıldı.`, 'cash');
+                      }}
+                      className="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold"
+                    >
+                      Çeteyi Kur (5.000 ₺)
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    {/* Gang Header & Controls */}
+                    <div className="bg-stone-900 border border-stone-800 rounded-xl p-3 space-y-2.5" style={{ borderColor: gang.color }}>
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="font-display font-bold text-sm text-white flex items-center gap-1.5">
+                            <span
+                              className="px-1.5 py-0.5 rounded text-[10px] font-mono-hud text-white"
+                              style={{ backgroundColor: gang.color }}
+                            >
+                              {gang.tag}
+                            </span>
+                            {gang.name}
+                          </div>
+                          <div className="text-[11px] text-stone-400 italic mt-0.5">“{gang.motto}”</div>
+                        </div>
+                        <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-semibold">
+                          Sv.{gang.level}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 text-[11px] bg-stone-950 rounded-lg p-2">
+                        <div>
+                          <div className="text-stone-400">Çete Kasası</div>
+                          <div className="font-mono-hud text-emerald-400 font-bold text-sm">
+                            {gang.treasury.toLocaleString('tr-TR')} ₺
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-stone-400">Ekip / Bölge</div>
+                          <div className="font-mono-hud text-stone-200 font-bold text-sm">
+                            {gang.members.length}/{maxMembers} Üye · {gang.controlledDistricts.length} Bölge
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          onClick={() => {
+                            onRecallGang?.();
+                            onClose();
+                          }}
+                          className="py-1.5 px-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold"
+                        >
+                          Ekibi Yanıma Çağır
+                        </button>
+                        <button
+                          onClick={() => {
+                            if (gang.treasury <= 0) return onShowToast('Çete kasası boş.', 'warn');
+                            const amt = gang.treasury;
+                            onUpdateState((s) => ({
+                              ...s,
+                              cash: s.cash + amt,
+                              gang: { ...(s.gang || gang), treasury: 0 },
+                            }));
+                            audioEngine.playCashChime();
+                            onShowToast(`Çete kasasından ${amt.toLocaleString('tr-TR')} ₺ çekildi!`, 'cash');
+                          }}
+                          className="py-1.5 px-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold"
+                        >
+                          Kasayı Topla
+                        </button>
+                        <button
+                          onClick={() => {
+                            const upCost = gang.level * 10000;
+                            if (gameState.cash < upCost) return onShowToast(`Seviye yükseltmek için ${upCost.toLocaleString('tr-TR')} ₺ nakit gerekli.`, 'warn');
+                            onUpdateState((s) => {
+                              const cur = s.gang || gang;
+                              return {
+                                ...s,
+                                cash: s.cash - upCost,
+                                respect: s.respect + 40,
+                                gang: { ...cur, level: cur.level + 1 },
+                              };
+                            });
+                            onShowToast(`Çete Seviye ${gang.level + 1} oldu! Kapasite ve hasar arttı.`, 'cash');
+                          }}
+                          className="py-1.5 px-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 font-semibold"
+                        >
+                          Seviye Atla ({(gang.level * 10000 / 1000).toFixed(0)}K ₺)
+                        </button>
+                        <button
+                          onClick={() => {
+                            onSetWaypoint({ x: -335, z: -275, label: 'Karanlık Vadi Rakip Çete' });
+                            onRecallGang?.();
+                            onClose();
+                            onShowToast('Karanlık Vadi çete üssü GPS’e işaretlendi!', 'info');
+                          }}
+                          className="py-1.5 px-2 rounded-lg bg-rose-700 hover:bg-rose-600 text-white font-semibold"
+                        >
+                          Rakip Üsse Baskın GPS
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Recruit & Manage Crew */}
+                    <div className="bg-stone-900 border border-stone-800 rounded-xl p-3 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <div className="font-bold text-amber-400 flex items-center gap-1.5">
+                          <UserPlus className="w-3.5 h-3.5" />
+                          Ekip Üyeleri ({gang.members.length}/{maxMembers})
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <button
+                          onClick={() => hireMember('fedai', 'tabanca', 2500)}
+                          className="p-2 rounded-lg bg-stone-950 border border-stone-700 hover:border-amber-500 text-left"
+                        >
+                          <div className="font-semibold text-white">Fedai Al</div>
+                          <div className="text-[10px] text-stone-400">Tabanca · 2.5K</div>
+                        </button>
+                        <button
+                          onClick={() => hireMember('nisanci', 'tufek', 4500)}
+                          className="p-2 rounded-lg bg-stone-950 border border-stone-700 hover:border-amber-500 text-left"
+                        >
+                          <div className="font-semibold text-white">Tüfekçi Al</div>
+                          <div className="text-[10px] text-stone-400">Tüfek · 4.5K</div>
+                        </button>
+                        <button
+                          onClick={() => hireMember('sofor', 'pompali', 4000)}
+                          className="p-2 rounded-lg bg-stone-950 border border-stone-700 hover:border-amber-500 text-left"
+                        >
+                          <div className="font-semibold text-white">Ağır Koruma</div>
+                          <div className="text-[10px] text-stone-400">Pompalı · 4K</div>
+                        </button>
+                      </div>
+
+                      {gang.members.map((m) => (
+                        <div key={m.id} className="flex items-center justify-between bg-stone-950 border border-stone-800 rounded-lg px-2.5 py-2 gap-2">
+                          <div>
+                            <div className="font-semibold text-stone-100 flex items-center gap-1">
+                              <Crosshair className="w-3 h-3 text-rose-400" />
+                              {m.name}
+                            </div>
+                            <div className="text-[10px] text-stone-400 uppercase">{m.role}</div>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <select
+                              value={m.weapon}
+                              onChange={(e) => {
+                                const w = e.target.value as WeaponId;
+                                onUpdateState((s) => {
+                                  const cur = s.gang || gang;
+                                  return {
+                                    ...s,
+                                    gang: {
+                                      ...cur,
+                                      members: cur.members.map((x) => (x.id === m.id ? { ...x, weapon: w } : x)),
+                                    },
+                                  };
+                                });
+                              }}
+                              className="bg-stone-900 border border-stone-700 rounded px-1.5 py-1 text-[11px] text-white"
+                            >
+                              <option value="tabanca">Tabanca</option>
+                              <option value="pompali">Pompalı</option>
+                              <option value="tufek">Otomatik Tüfek</option>
+                              <option value="keskin_nisanci">Keskin Nişancı</option>
+                            </select>
+                            <button
+                              onClick={() =>
+                                onUpdateState((s) => {
+                                  const cur = s.gang || gang;
+                                  return {
+                                    ...s,
+                                    gang: { ...cur, members: cur.members.filter((x) => x.id !== m.id) },
+                                  };
+                                })
+                              }
+                              className="p-1 rounded bg-stone-800 hover:bg-rose-700 text-stone-300 hover:text-white"
+                              title="Ekipten Çıkar"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* District Turf Control */}
+                    <div className="bg-stone-900 border border-stone-800 rounded-xl p-3 space-y-2">
+                      <div className="font-bold text-emerald-400">Bölge Hakimiyeti (Pasif Haraç Geliri)</div>
+                      {(Object.keys(DISTRICTS) as DistrictId[]).map((dId) => {
+                        const dist = DISTRICTS[dId];
+                        const controlled = gang.controlledDistricts.includes(dId);
+                        return (
+                          <div key={dId} className="flex items-center justify-between bg-stone-950 border border-stone-800 rounded-lg px-2.5 py-1.5">
+                            <div>
+                              <div className="font-semibold text-stone-100">{dist.name}</div>
+                              <div className="text-[10px] text-stone-400">
+                                {controlled ? 'Hakimiyet Sende (+450 ₺/dk kasa)' : 'Kontrol Altında Değil'}
+                              </div>
+                            </div>
+                            {controlled ? (
+                              <span className="px-2 py-0.5 rounded bg-emerald-600/25 text-emerald-300 font-semibold">
+                                Hakim
+                              </span>
+                            ) : (
+                              <button
+                                onClick={() => {
+                                  if (gameState.cash < 3500) return onShowToast('Bölge operasyonu için 3.500 ₺ nakit gerekli.', 'warn');
+                                  onUpdateState((s) => {
+                                    const cur = s.gang || gang;
+                                    return {
+                                      ...s,
+                                      cash: s.cash - 3500,
+                                      respect: s.respect + 25,
+                                      gang: { ...cur, controlledDistricts: [...cur.controlledDistricts, dId] },
+                                    };
+                                  });
+                                  audioEngine.playCashChime();
+                                  onShowToast(`${dist.name} artık [${gang.tag}] kontrolünde!`, 'cash');
+                                }}
+                                className="px-2.5 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white font-semibold"
+                              >
+                                Ele Geçir (3.5K)
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+              </div>
+            );
+          })()}
+
           {/* 10. İSTATİSTİKLER, YETENEKLER & BAŞARIMLAR */}
           {app === 'istatistik' && (
             <div className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-2">
+                <div className="bg-stone-900 border border-stone-800 rounded-xl p-2.5">
+                  <div className="text-[11px] text-stone-400">Keşfedilen Bölgeler</div>
+                  <div className="font-mono-hud text-base font-bold text-amber-400">
+                    {(gameState.discoveredDistricts || ['turk_mahallesi']).length} / {Object.keys(DISTRICTS).length}
+                  </div>
+                </div>
+                <div className="bg-stone-900 border border-stone-800 rounded-xl p-2.5">
+                  <div className="text-[11px] text-stone-400">Gizli Paketler</div>
+                  <div className="font-mono-hud text-base font-bold text-emerald-400">
+                    {(gameState.collectedPackages || []).length} / {COLLECTIBLES.length}
+                  </div>
+                </div>
+              </div>
+
               <div className="bg-stone-900 border border-stone-800 rounded-xl p-3 space-y-2">
                 <div className="font-bold text-amber-400">Karakter Yetenekleri & Gelişim</div>
                 {(Object.keys(gameState.skills) as Array<keyof typeof gameState.skills>).map((k) => (

@@ -44,11 +44,17 @@ export const InteriorModal: React.FC<InteriorModalProps> = ({
   onShowToast,
   onOpenPhoneTab,
 }) => {
+  const [selectedVehUid, setSelectedVehUid] = React.useState<string>('');
+  const [stashClaimed, setStashClaimed] = React.useState(false);
+
   if (!buildingId) return null;
   const b = BUILDINGS.find((x) => x.id === buildingId);
   if (!b) return null;
 
-  const activeVeh = gameState.ownedVehicles[0];
+  const activeVeh =
+    gameState.ownedVehicles.find((v) => v.uid === selectedVehUid) ||
+    gameState.ownedVehicles.find((v) => v.uid === gameState.activeVehicleUid) ||
+    gameState.ownedVehicles[0];
 
   const spendMoney = (amount: number, action: (s: GameSaveState) => GameSaveState, successMsg: string) => {
     if (gameState.cash + gameState.bank < amount) {
@@ -145,6 +151,78 @@ export const InteriorModal: React.FC<InteriorModalProps> = ({
             </div>
           )}
 
+          {/* AVM Moda & Kıyafet Mağazası */}
+          {b.type === 'avm' && (
+            <div className="bg-stone-900 border border-stone-800 rounded-xl p-4 space-y-3">
+              <div className="flex items-center gap-2 font-bold text-amber-400">
+                <ShoppingBag className="w-4 h-4" />
+                Moda Butiği — Kıyafet, Şapka & Gözlük
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: 'mahalle_ceket', label: 'Mahalle Ceket', price: 900 },
+                    { id: 'takim_elbise', label: 'Takım Elbise', price: 2400 },
+                    { id: 'esofman', label: 'Spor Eşofman', price: 750 },
+                    { id: 'deri_mont', label: 'Deri Mont', price: 1850 },
+                    { id: 'yazlik', label: 'Yazlık Kombin', price: 650 },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    onClick={() =>
+                      spendMoney(
+                        item.price,
+                        (s) => {
+                          const nextApp = { ...s.appearance, outfitStyle: item.id };
+                          onAppearanceUpdate(nextApp);
+                          return { ...s, appearance: nextApp };
+                        },
+                        `${item.label} satın alındı ve giyildi!`,
+                      )
+                    }
+                    className={`p-2.5 rounded-lg border text-left transition-colors ${
+                      gameState.appearance.outfitStyle === item.id
+                        ? 'bg-amber-500/20 border-amber-500 text-amber-300'
+                        : 'bg-stone-950 border-stone-800 text-stone-200 hover:border-stone-600'
+                    }`}
+                  >
+                    <div className="font-semibold">{item.label}</div>
+                    <div className="text-[11px] text-emerald-400">{item.price.toLocaleString('tr-TR')} ₺</div>
+                  </button>
+                ))}
+              </div>
+              <div className="grid grid-cols-3 gap-2 pt-1">
+                <select
+                  value={gameState.appearance.hat}
+                  onChange={(e) => onAppearanceUpdate({ ...gameState.appearance, hat: e.target.value as CharacterAppearance['hat'] })}
+                  className="bg-stone-950 border border-stone-700 rounded-lg p-2 text-white"
+                >
+                  <option value="yok">Şapka Yok</option>
+                  <option value="kep">Kep Şapka</option>
+                  <option value="bere">Bere</option>
+                  <option value="fodra">Fötr Şapka</option>
+                </select>
+                <select
+                  value={gameState.appearance.glasses}
+                  onChange={(e) => onAppearanceUpdate({ ...gameState.appearance, glasses: e.target.value as CharacterAppearance['glasses'] })}
+                  className="bg-stone-950 border border-stone-700 rounded-lg p-2 text-white"
+                >
+                  <option value="yok">Gözlük Yok</option>
+                  <option value="gunes">Güneş Gözlüğü</option>
+                  <option value="numarali">Klasik Gözlük</option>
+                </select>
+                <input
+                  type="color"
+                  value={gameState.appearance.outfitColor}
+                  onChange={(e) => onAppearanceUpdate({ ...gameState.appearance, outfitColor: e.target.value })}
+                  className="w-full h-9 bg-stone-950 border border-stone-700 rounded-lg cursor-pointer"
+                  title="Kıyafet Rengi"
+                />
+              </div>
+            </div>
+          )}
+
           {/* Hastane */}
           {b.type === 'hastane' && (
             <div className="grid grid-cols-2 gap-3">
@@ -195,9 +273,11 @@ export const InteriorModal: React.FC<InteriorModalProps> = ({
                   450,
                   (s) => ({
                     ...s,
-                    ownedVehicles: s.ownedVehicles.map((v, i) => (i === 0 ? { ...v, fuel: 100 } : v)),
+                    ownedVehicles: s.ownedVehicles.map((v) =>
+                      v.uid === activeVeh.uid ? { ...v, fuel: 100 } : v,
+                    ),
                   }),
-                  'Depo tamamen dolduruldu!',
+                  `${activeVeh.name} deposu tamamen dolduruldu!`,
                 )
               }
               className="w-full py-3 rounded-xl bg-amber-500 text-stone-950 font-bold"
@@ -209,16 +289,36 @@ export const InteriorModal: React.FC<InteriorModalProps> = ({
           {/* Tamirhane & Modifiye */}
           {b.type === 'tamirhane' && activeVeh && (
             <div className="bg-stone-900 border border-stone-800 rounded-xl p-4 space-y-3">
-              <div className="flex items-center gap-2 font-bold text-sm text-amber-400">
-                <Wrench className="w-4 h-4" />
-                Araç Modifiye & Tamir: {activeVeh.name}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-bold text-sm text-amber-400">
+                  <Wrench className="w-4 h-4" />
+                  Araç Modifiye & Tamir: {activeVeh.name}
+                </div>
+                {gameState.ownedVehicles.length > 1 && (
+                  <select
+                    value={activeVeh.uid}
+                    onChange={(e) => setSelectedVehUid(e.target.value)}
+                    className="bg-stone-950 border border-stone-700 rounded-lg px-2 py-1 text-xs text-white"
+                  >
+                    {gameState.ownedVehicles.map((ov) => (
+                      <option key={ov.uid} value={ov.uid}>
+                        {ov.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 <button
                   onClick={() =>
                     spendMoney(
                       1200,
-                      (s) => ({ ...s, ownedVehicles: s.ownedVehicles.map((v, i) => (i === 0 ? { ...v, health: 100, fuel: 100 } : v)) }),
+                      (s) => ({
+                        ...s,
+                        ownedVehicles: s.ownedVehicles.map((v) =>
+                          v.uid === activeVeh.uid ? { ...v, health: 100, fuel: 100 } : v,
+                        ),
+                      }),
                       'Araç tamir edildi!',
                     )
                   }
@@ -232,8 +332,8 @@ export const InteriorModal: React.FC<InteriorModalProps> = ({
                       6500,
                       (s) => ({
                         ...s,
-                        ownedVehicles: s.ownedVehicles.map((v, i) =>
-                          i === 0 ? { ...v, engineLevel: Math.min(5, v.engineLevel + 1) } : v,
+                        ownedVehicles: s.ownedVehicles.map((v) =>
+                          v.uid === activeVeh.uid ? { ...v, engineLevel: Math.min(5, v.engineLevel + 1) } : v,
                         ),
                       }),
                       'Motor gücü artırıldı!',
@@ -249,8 +349,8 @@ export const InteriorModal: React.FC<InteriorModalProps> = ({
                       4500,
                       (s) => ({
                         ...s,
-                        ownedVehicles: s.ownedVehicles.map((v, i) =>
-                          i === 0 ? { ...v, brakeLevel: Math.min(5, v.brakeLevel + 1) } : v,
+                        ownedVehicles: s.ownedVehicles.map((v) =>
+                          v.uid === activeVeh.uid ? { ...v, brakeLevel: Math.min(5, v.brakeLevel + 1) } : v,
                         ),
                       }),
                       'Fren sistemi geliştirildi!',
@@ -266,8 +366,8 @@ export const InteriorModal: React.FC<InteriorModalProps> = ({
                       7000,
                       (s) => ({
                         ...s,
-                        ownedVehicles: s.ownedVehicles.map((v, i) =>
-                          i === 0 ? { ...v, speedLevel: Math.min(5, v.speedLevel + 1) } : v,
+                        ownedVehicles: s.ownedVehicles.map((v) =>
+                          v.uid === activeVeh.uid ? { ...v, speedLevel: Math.min(5, v.speedLevel + 1) } : v,
                         ),
                       }),
                       'Azami hız yükseltildi!',
@@ -282,8 +382,8 @@ export const InteriorModal: React.FC<InteriorModalProps> = ({
                   onChange={(e) =>
                     onUpdateState((s) => ({
                       ...s,
-                      ownedVehicles: s.ownedVehicles.map((v, i) =>
-                        i === 0 ? { ...v, rimStyle: e.target.value as typeof v.rimStyle } : v,
+                      ownedVehicles: s.ownedVehicles.map((v) =>
+                        v.uid === activeVeh.uid ? { ...v, rimStyle: e.target.value as typeof v.rimStyle } : v,
                       ),
                     }))
                   }
@@ -294,98 +394,223 @@ export const InteriorModal: React.FC<InteriorModalProps> = ({
                   <option value="altin_jant">Altın Jant</option>
                   <option value="offroad">Offroad Jant</option>
                 </select>
-                <input
-                  type="color"
-                  value={activeVeh.color}
+                <select
+                  value={activeVeh.wrap}
                   onChange={(e) =>
                     onUpdateState((s) => ({
                       ...s,
-                      ownedVehicles: s.ownedVehicles.map((v, i) => (i === 0 ? { ...v, color: e.target.value } : v)),
+                      ownedVehicles: s.ownedVehicles.map((v) =>
+                        v.uid === activeVeh.uid ? { ...v, wrap: e.target.value as typeof v.wrap } : v,
+                      ),
                     }))
                   }
-                  className="w-full h-9 bg-stone-950 border border-stone-700 rounded-lg"
-                />
+                  className="bg-stone-950 border border-stone-700 rounded-lg p-2 text-white"
+                >
+                  <option value="duz">Düz Boya</option>
+                  <option value="yaris_seridi">Yarış Şeridi</option>
+                  <option value="mat_karbon">Mat Karbon</option>
+                  <option value="krom">Krom Kaplama</option>
+                </select>
+                <div className="col-span-2 sm:col-span-3 flex items-center gap-3 pt-1">
+                  <span className="text-stone-400 text-xs">Araç Rengi:</span>
+                  <input
+                    type="color"
+                    value={activeVeh.color}
+                    onChange={(e) =>
+                      onUpdateState((s) => ({
+                        ...s,
+                        ownedVehicles: s.ownedVehicles.map((v) =>
+                          v.uid === activeVeh.uid ? { ...v, color: e.target.value } : v,
+                        ),
+                      }))
+                    }
+                    className="w-24 h-8 bg-stone-950 border border-stone-700 rounded-lg cursor-pointer"
+                  />
+                </div>
               </div>
             </div>
           )}
 
           {/* Silahçı */}
-          {b.type === 'silahci' && (
-            <div className="space-y-2.5">
-              {(Object.keys(gameState.weapons) as WeaponId[]).map((wid) => {
-                const w = gameState.weapons[wid];
-                return (
-                  <div key={wid} className="bg-stone-900 border border-stone-800 rounded-xl p-3 flex items-center justify-between">
-                    <div>
-                      <div className="font-bold text-stone-100 flex items-center gap-1.5">
-                        <Crosshair className="w-3.5 h-3.5 text-rose-400" />
-                        {w.name} {w.owned && `(Sv.${w.upgradeLevel})`}
-                      </div>
-                      <div className="text-stone-400">Hasar: {w.damage} · Mermi: {w.ammo}/{w.maxAmmo}</div>
+          {b.type === 'silahci' && (() => {
+            const categoryLabels: Record<string, string> = {
+              yakin: 'Yakın Dövüş',
+              tabanca: 'Tabanca',
+              pompali: 'Pompalı Tüfek',
+              otomatik: 'Otomatik Tüfek',
+              keskin: 'Keskin Nişancı',
+            };
+            const ownedNeedsAmmo = (Object.keys(gameState.weapons) as WeaponId[]).filter((wid) => {
+              const w = gameState.weapons[wid];
+              return w.owned && w.ammoPrice > 0 && w.ammo < w.maxAmmo;
+            });
+            const bulkAmmoCost = ownedNeedsAmmo.reduce((sum, wid) => sum + gameState.weapons[wid].ammoPrice, 0);
+
+            return (
+              <div className="space-y-3">
+                {/* Tactical Armor & Bulk Refill Strip */}
+                <div className="bg-stone-900 border border-rose-500/40 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-bold text-rose-400 flex items-center gap-1.5">
+                      <Shield className="w-4 h-4" />
+                      Zırh & Cephane İkmali
                     </div>
-                    <div className="flex gap-1.5">
-                      {!w.owned ? (
-                        <button
-                          onClick={() =>
-                            spendMoney(
-                              w.price,
-                              (s) => ({
-                                ...s,
-                                activeWeapon: wid,
-                                weapons: { ...s.weapons, [wid]: { ...w, owned: true, ammo: w.maxAmmo } },
-                              }),
-                              `${w.name} satın alındı!`,
-                            )
-                          }
-                          className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold"
-                        >
-                          Al ({w.price.toLocaleString('tr-TR')} ₺)
-                        </button>
-                      ) : (
-                        <>
-                          {w.ammoPrice > 0 && (
-                            <button
-                              onClick={() =>
-                                spendMoney(
-                                  w.ammoPrice,
-                                  (s) => ({
-                                    ...s,
-                                    weapons: { ...s.weapons, [wid]: { ...w, ammo: w.maxAmmo } },
-                                  }),
-                                  'Mühimmat dolduruldu!',
-                                )
-                              }
-                              className="px-2.5 py-1.5 rounded-lg bg-stone-800 text-amber-300"
-                            >
-                              Mermi ({w.ammoPrice} ₺)
-                            </button>
-                          )}
+                    <div className="text-[11px] text-stone-400">Mevcut Zırh: %{gameState.armor}</div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      onClick={() =>
+                        spendMoney(
+                          1500,
+                          (s) => ({ ...s, armor: 100 }),
+                          'Çelik yelek kuşanıldı (+100 Zırh)!',
+                        )
+                      }
+                      className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold"
+                    >
+                      Çelik Yelek Al (1.500 ₺)
+                    </button>
+                    {bulkAmmoCost > 0 && (
+                      <button
+                        onClick={() =>
+                          spendMoney(
+                            bulkAmmoCost,
+                            (s) => {
+                              const nextWeapons = { ...s.weapons };
+                              ownedNeedsAmmo.forEach((wid) => {
+                                const cw = nextWeapons[wid];
+                                nextWeapons[wid] = {
+                                  ...cw,
+                                  ammo: cw.maxAmmo,
+                                  magAmmo: cw.magSize ? Math.min(cw.magSize, cw.maxAmmo) : cw.magAmmo,
+                                };
+                              });
+                              return { ...s, weapons: nextWeapons };
+                            },
+                            'Tüm silahların mermileri dolduruldu!',
+                          )
+                        }
+                        className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 font-semibold"
+                      >
+                        Tüm Mermileri Doldur ({bulkAmmoCost.toLocaleString('tr-TR')} ₺)
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Weapon Catalog */}
+                {(Object.keys(gameState.weapons) as WeaponId[]).map((wid) => {
+                  const w = gameState.weapons[wid];
+                  return (
+                    <div key={wid} className="bg-stone-900 border border-stone-800 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                      <div>
+                        <div className="font-bold text-stone-100 flex items-center gap-1.5 flex-wrap">
+                          <Crosshair className="w-3.5 h-3.5 text-rose-400" />
+                          <span>{w.name}</span>
+                          <span className="px-1.5 py-0.5 rounded bg-stone-800 text-[10px] font-medium text-amber-300">
+                            {categoryLabels[w.category] || w.category}
+                          </span>
+                          {w.owned && <span className="text-[11px] text-emerald-400">(Sv.{w.upgradeLevel})</span>}
+                        </div>
+                        <div className="text-[11px] text-stone-400 mt-0.5">
+                          Hasar: <span className="text-stone-200 font-mono-hud">{w.damage}</span> · Menzil: <span className="text-stone-200 font-mono-hud">{w.range}m</span> · Mermi:{' '}
+                          <span className="text-stone-200 font-mono-hud">
+                            {w.category === 'yakin' ? 'Sınırsız' : `${w.ammo}/${w.maxAmmo}`}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 shrink-0">
+                        {!w.owned ? (
                           <button
                             onClick={() =>
                               spendMoney(
-                                3500,
+                                w.price,
                                 (s) => ({
                                   ...s,
+                                  activeWeapon: wid,
                                   weapons: {
                                     ...s.weapons,
-                                    [wid]: { ...w, upgradeLevel: w.upgradeLevel + 1, damage: Math.round(w.damage * 1.15) },
+                                    [wid]: {
+                                      ...w,
+                                      owned: true,
+                                      ammo: w.maxAmmo,
+                                      magAmmo: w.magSize ? Math.min(w.magSize, w.maxAmmo) : w.magAmmo,
+                                    },
                                   },
                                 }),
-                                `${w.name} geliştirildi!`,
+                                `${w.name} satın alındı ve kuşanıldı!`,
                               )
                             }
-                            className="px-2.5 py-1.5 rounded-lg bg-rose-700 text-white font-semibold"
+                            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold"
                           >
-                            Geliştir (3.5K)
+                            Satın Al ({w.price.toLocaleString('tr-TR')} ₺)
                           </button>
-                        </>
-                      )}
+                        ) : (
+                          <>
+                            <button
+                              onClick={() => {
+                                onUpdateState((s) => ({ ...s, activeWeapon: wid }));
+                                onShowToast(`${w.name} kuşanıldı.`, 'info');
+                              }}
+                              className={`px-2.5 py-1.5 rounded-lg font-semibold ${
+                                gameState.activeWeapon === wid
+                                  ? 'bg-amber-500 text-stone-950'
+                                  : 'bg-stone-800 text-stone-200 hover:bg-stone-700'
+                              }`}
+                            >
+                              {gameState.activeWeapon === wid ? 'Kuşanıldı' : 'Kuşan'}
+                            </button>
+                            {w.ammoPrice > 0 && (
+                              <button
+                                onClick={() =>
+                                  spendMoney(
+                                    w.ammoPrice,
+                                    (s) => ({
+                                      ...s,
+                                      weapons: {
+                                        ...s.weapons,
+                                        [wid]: {
+                                          ...w,
+                                          ammo: w.maxAmmo,
+                                          magAmmo: w.magSize ? Math.min(w.magSize, w.maxAmmo) : w.magAmmo,
+                                        },
+                                      },
+                                    }),
+                                    'Mühimmat dolduruldu!',
+                                  )
+                                }
+                                className="px-2.5 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-amber-300"
+                              >
+                                Mermi ({w.ammoPrice} ₺)
+                              </button>
+                            )}
+                            <button
+                              onClick={() =>
+                                spendMoney(
+                                  3500,
+                                  (s) => ({
+                                    ...s,
+                                    weapons: {
+                                      ...s.weapons,
+                                      [wid]: { ...w, upgradeLevel: w.upgradeLevel + 1, damage: Math.round(w.damage * 1.15) },
+                                    },
+                                  }),
+                                  `${w.name} geliştirildi!`,
+                                )
+                              }
+                              className="px-2.5 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-600 text-white font-semibold"
+                            >
+                              Geliştir (3.5K)
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+                  );
+                })}
+              </div>
+            );
+          })()}
 
           {/* Berber & Stil */}
           {b.type === 'berber' && (
@@ -532,6 +757,70 @@ export const InteriorModal: React.FC<InteriorModalProps> = ({
               Banka & Yatırım Ekranını Aç
             </button>
           )}
+          {b.type === 'liman' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                onClick={() => {
+                  onUpdateState((s) => ({ ...s, cash: s.cash + 2400, respect: s.respect + 15 }));
+                  audioEngine.playCashChime();
+                  onShowToast('Liman konteyner sevkiyatı onaylandı (+2.400 ₺)!', 'cash');
+                }}
+                className="py-3 rounded-xl bg-cyan-700 hover:bg-cyan-600 text-white font-bold"
+              >
+                Konteyner Sevkiyatı Yap (+2.400 ₺)
+              </button>
+              <button
+                onClick={() => {
+                  onClose();
+                  onOpenPhoneTab('galeri');
+                }}
+                className="py-3 rounded-xl bg-stone-800 hover:bg-stone-700 text-cyan-300 font-bold"
+              >
+                Tekne & Nakliye Filosu Aç
+              </button>
+            </div>
+          )}
+          {b.type === 'havalimani' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                onClick={() => {
+                  onClose();
+                  onOpenPhoneTab('galeri');
+                }}
+                className="py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold"
+              >
+                Uçak & Helikopter Hangarı
+              </button>
+              <button
+                onClick={() => {
+                  onUpdateState((s) => ({ ...s, cash: s.cash + 1800 }));
+                  audioEngine.playCashChime();
+                  onShowToast('VIP Kargo terminali işlemi tamamlandı (+1.800 ₺)!', 'cash');
+                }}
+                className="py-3 rounded-xl bg-stone-800 hover:bg-stone-700 text-amber-300 font-bold"
+              >
+                VIP Kargo Evrakı Onayla (+1.800 ₺)
+              </button>
+            </div>
+          )}
+          {b.type === 'cete_alani' && (
+            <button
+              disabled={stashClaimed}
+              onClick={() => {
+                setStashClaimed(true);
+                onUpdateState((s) => ({
+                  ...s,
+                  cash: s.cash + 8500,
+                  wantedLevel: Math.min(5, s.wantedLevel + 2),
+                }));
+                audioEngine.playCashChime();
+                onShowToast('Gizli çete kasası açıldı (+8.500 ₺)! Polis alarmı tetiklendi!', 'crime');
+              }}
+              className="w-full py-3 rounded-xl bg-rose-700 hover:bg-rose-600 disabled:opacity-50 text-white font-bold"
+            >
+              {stashClaimed ? 'Kasa Zaten Açıldı' : 'Gizli Çete Kasasını Aç (+8.500 ₺)'}
+            </button>
+          )}
         </div>
       </div>
     </div>
@@ -547,6 +836,7 @@ interface InventoryAndPauseModalsProps {
   onClosePause: () => void;
   onUseInventoryItem: (id: string) => void;
   onSelectWeapon: (id: WeaponId) => void;
+  onNavigateToGunShop?: () => void;
   onManualSave: () => void;
   onReturnToTitle: () => void;
   onResolveMissionChoice: (mission: MissionDef, choiceIndex: number) => void;
@@ -561,6 +851,7 @@ export const InventoryAndPauseModals: React.FC<InventoryAndPauseModalsProps> = (
   onClosePause,
   onUseInventoryItem,
   onSelectWeapon,
+  onNavigateToGunShop,
   onManualSave,
   onReturnToTitle,
   onResolveMissionChoice,
@@ -582,7 +873,17 @@ export const InventoryAndPauseModals: React.FC<InventoryAndPauseModalsProps> = (
             </div>
 
             <div className="space-y-2 text-xs">
-              <div className="font-semibold text-amber-400">Silahlarım</div>
+              <div className="flex items-center justify-between">
+                <div className="font-semibold text-amber-400">Silahlarım</div>
+                {onNavigateToGunShop && (
+                  <button
+                    onClick={onNavigateToGunShop}
+                    className="px-2.5 py-1 rounded-lg bg-rose-700 hover:bg-rose-600 text-white font-semibold text-[11px]"
+                  >
+                    Silah Dükkanına GPS
+                  </button>
+                )}
+              </div>
               <div className="grid grid-cols-2 gap-2">
                 {(Object.keys(gameState.weapons) as WeaponId[])
                   .filter((id) => gameState.weapons[id].owned)
